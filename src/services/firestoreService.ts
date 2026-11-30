@@ -533,6 +533,54 @@ export async function dispatchRemoteCommand(params: {
   };
 }
 
+export async function applyAgentCheckInToDevice(params: {
+  userId: string;
+  device: DeviceRecord;
+  batteryPct?: number;
+  networkType?: string;
+  simState?: string;
+  deviceOwnerActive?: boolean;
+  publicKeyFingerprint?: string;
+  fcmToken?: string;
+  receivedAtMs: number;
+}): Promise<void> {
+  const database = requireDb();
+  const devicePath = `users/${params.userId}/devices/${params.device.id}`;
+  try {
+    await updateDoc(doc(database, devicePath), {
+      batteryPct:
+        typeof params.batteryPct === 'number'
+          ? Math.max(0, Math.min(100, Math.round(params.batteryPct)))
+          : params.device.batteryPct,
+      networkType:
+        params.networkType !== undefined
+          ? params.networkType.slice(0, 32)
+          : params.device.networkType,
+      simState:
+        params.simState !== undefined
+          ? params.simState.slice(0, 32)
+          : params.device.simState,
+      deviceOwnerActive:
+        typeof params.deviceOwnerActive === 'boolean'
+          ? params.deviceOwnerActive
+          : params.device.deviceOwnerActive,
+      publicKeyFingerprint:
+        params.publicKeyFingerprint !== undefined &&
+        params.publicKeyFingerprint.length > 0
+          ? params.publicKeyFingerprint.slice(0, 128)
+          : params.device.publicKeyFingerprint,
+      fcmToken:
+        params.fcmToken !== undefined && params.fcmToken.length > 0
+          ? params.fcmToken.slice(0, 512)
+          : params.device.fcmToken,
+      lastCheckInEpochMs: params.receivedAtMs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, devicePath);
+  }
+}
+
 export async function recordManualPayment(params: {
   userId: string;
   device: DeviceRecord;

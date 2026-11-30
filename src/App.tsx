@@ -284,11 +284,81 @@ function PortalWorkspace() {
     }
   };
 
+  const reconcilePendingCheckIns = async () => {
+    if (!user || !devices.length) return;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/devices/pending-checkins', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        items?: {
+          id: string;
+          userId: string;
+          deviceId: string;
+          batteryPct?: number;
+          networkType?: string;
+          simState?: string;
+          deviceOwnerActive?: boolean;
+          publicKeyFingerprint?: string;
+          fcmToken?: string;
+          receivedAtMs: number;
+        }[];
+      };
+      const items = data.items || [];
+      if (!items.length) return;
+
+      const { applyAgentCheckInToDevice } = await import(
+        './services/firestoreService'
+      );
+      const ackedIds: string[] = [];
+      for (const item of items) {
+        const matchedDevice = devices.find((d) => d.id === item.deviceId);
+        if (!matchedDevice) continue;
+        if (
+          matchedDevice.lockState === 'RELEASED' &&
+          effectiveRole !== 'SUPER_ADMIN'
+        ) {
+          ackedIds.push(item.id);
+          continue;
+        }
+        await applyAgentCheckInToDevice({
+          userId: user.uid,
+          device: matchedDevice,
+          batteryPct: item.batteryPct,
+          networkType: item.networkType,
+          simState: item.simState,
+          deviceOwnerActive: item.deviceOwnerActive,
+          publicKeyFingerprint: item.publicKeyFingerprint,
+          fcmToken: item.fcmToken,
+          receivedAtMs: item.receivedAtMs,
+        });
+        ackedIds.push(item.id);
+      }
+
+      if (ackedIds.length > 0) {
+        await fetch('/api/devices/pending-checkins/ack', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ ids: ackedIds }),
+        });
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  };
+
   useEffect(() => {
     if (!user || devices.length === 0) return;
     void reconcilePendingWebhooks();
+    void reconcilePendingCheckIns();
     const timer = setInterval(() => {
       void reconcilePendingWebhooks();
+      void reconcilePendingCheckIns();
     }, 10_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
