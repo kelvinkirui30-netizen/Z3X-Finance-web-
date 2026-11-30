@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "Device": {
+      "title": "Financed Device",
+      "description": "Financed Android smartphone enrolled under Z3X Finance Agent DPC.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imeiLast4": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "contractId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "lenderName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customerPhone": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerCarePhone": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "depositCents": { "type": "integer" },
+        "loanAmountCents": { "type": "integer" },
+        "dailyInstallmentCents": { "type": "integer" },
+        "amountPaidCents": { "type": "integer" },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["PAID", "PARTIAL", "PENDING", "OVERDUE", "COMPLETED"]
+        },
+        "lockState": {
+          "type": "string",
+          "enum": ["UNLOCKED", "OVERDUE_NOTICE", "KIOSK_LOCKED", "RELEASED"]
+        },
+        "deviceOwnerActive": { "type": "boolean" },
+        "publicKeyFingerprint": { "type": "string", "maxLength": 128 },
+        "batteryPct": { "type": "integer" },
+        "networkType": { "type": "string", "maxLength": 32 },
+        "simState": { "type": "string", "maxLength": 32 },
+        "noticeMessage": { "type": "string", "maxLength": 300 },
+        "fcmToken": { "type": "string", "maxLength": 512 },
+        "encryptedPayload": { "type": "string", "maxLength": 8192 },
+        "payloadIv": { "type": "string", "maxLength": 128 },
+        "payloadDigest": { "type": "string", "maxLength": 128 },
+        "lastCommandId": { "type": "string", "maxLength": 128 },
+        "lastCheckInEpochMs": { "type": "integer" },
+        "nextDueDateEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceName",
+        "imeiLast4",
+        "contractId",
+        "lenderName",
+        "customerName",
+        "customerPhone",
+        "customerCarePhone",
+        "depositCents",
+        "loanAmountCents",
+        "dailyInstallmentCents",
+        "amountPaidCents",
+        "paymentStatus",
+        "lockState",
+        "deviceOwnerActive",
+        "publicKeyFingerprint",
+        "batteryPct",
+        "networkType",
+        "simState",
+        "noticeMessage",
+        "fcmToken",
+        "encryptedPayload",
+        "payloadIv",
+        "payloadDigest",
+        "lastCommandId",
+        "lastCheckInEpochMs",
+        "nextDueDateEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeviceCommand": {
+      "title": "DPC Remote Command",
+      "description": "Remote enforcement or telemetry command dispatched to a financed phone.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "commandType": {
+          "type": "string",
+          "enum": ["DISPLAY_NOTICE", "LOCK", "UNLOCK", "RELEASE", "REQUEST_CHECK_IN", "SYNC_STATUS", "HEARTBEAT"]
+        },
+        "source": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PENDING", "APPLIED", "FAILED"] },
+        "noticeText": { "type": "string", "maxLength": 300 },
+        "signatureValid": { "type": "boolean" },
+        "encryptedPayload": { "type": "string", "maxLength": 8192 },
+        "payloadIv": { "type": "string", "maxLength": 128 },
+        "payloadDigest": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "commandType",
+        "source",
+        "status",
+        "noticeText",
+        "signatureValid",
+        "encryptedPayload",
+        "payloadIv",
+        "payloadDigest",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DevicePayment": {
+      "title": "KES Payment Record",
+      "description": "Recorded installment payment in KES cents for a financed device.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amountCents": { "type": "integer" },
+        "referenceCode": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "channel": { "type": "string", "enum": ["PAYHERO_C2B", "MPESA_C2B", "SIMULATED"] },
+        "mpesaTransId": { "type": "string", "maxLength": 64 },
+        "mpesaMsisdn": { "type": "string", "maxLength": 32 },
+        "mpesaBillRef": { "type": "string", "maxLength": 64 },
+        "encryptedReceipt": { "type": "string", "maxLength": 8192 },
+        "payloadIv": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PAID", "PARTIAL", "PENDING", "OVERDUE", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "amountCents",
+        "referenceCode",
+        "channel",
+        "mpesaTransId",
+        "mpesaMsisdn",
+        "mpesaBillRef",
+        "encryptedReceipt",
+        "payloadIv",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PairingCode": {
+      "title": "Enrollment Pairing Code",
+      "description": "One-time enrollment code tying a financed phone to a contract.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 6, "maxLength": 16, "pattern": "^[A-Z0-9]{6,16}$" },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contractId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customerCarePhone": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ACTIVE", "CONSUMED", "REVOKED"] },
+        "expiresAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "code",
+        "deviceId",
+        "contractId",
+        "customerName",
+        "customerCarePhone",
+        "status",
+        "expiresAtEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffMember": {
+      "title": "Staff Member",
+      "description": "Authorized operator with RBAC privileges for fleet management.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "ASSISTANT"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "Immutable Audit Log",
+      "description": "Append-only operational audit record for enforcement and payments.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "actorRole": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "actionType": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "p256Verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "actorEmail",
+        "actorRole",
+        "actionType",
+        "summary",
+        "p256Verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/Device" },
+      "description": "Tenant financed device records"
+    },
+    "/users/{userId}/devices/{deviceId}/commands/{commandId}": {
+      "schema": { "$ref": "#/entities/DeviceCommand" },
+      "description": "Remote DPC commands queued for a financed phone"
+    },
+    "/users/{userId}/devices/{deviceId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/DevicePayment" },
+      "description": "KES installment payments for a financed phone"
+    },
+    "/users/{userId}/pairingCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/PairingCode" },
+      "description": "One-time device enrollment codes"
+    },
+    "/users/{userId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Tenant RBAC staff roster"
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only operational audit trail"
+    }
+  }
+}

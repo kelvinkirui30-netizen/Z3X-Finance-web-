@@ -1,0 +1,6 @@
+{
+  "name": "Z3X Finance Portal",
+  "description": "Device financing administration portal for Z3X Finance Agent DPC fleet telemetry, remote lock control, enrollment provisioning, and PayHero Kenya C2B reconciliation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

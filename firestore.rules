@@ -1,0 +1,328 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'kelvinkirui30@gmail.com' ||
+        request.auth.token.email == 'shadowvybez001@gmail.com'
+      );
+    }
+
+    function isValidCents(val) {
+      return val is int && val >= 0 && val <= 1000000000;
+    }
+
+    function isValidPaymentStatus(val) {
+      return val in ['PAID', 'PARTIAL', 'PENDING', 'OVERDUE', 'COMPLETED'];
+    }
+
+    function isValidLockState(val) {
+      return val in ['UNLOCKED', 'OVERDUE_NOTICE', 'KIOSK_LOCKED', 'RELEASED'];
+    }
+
+    function isValidDevice(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'deviceName', 'imeiLast4', 'contractId', 'lenderName',
+          'customerName', 'customerPhone', 'customerCarePhone',
+          'depositCents', 'loanAmountCents', 'dailyInstallmentCents', 'amountPaidCents',
+          'paymentStatus', 'lockState', 'deviceOwnerActive', 'publicKeyFingerprint',
+          'batteryPct', 'networkType', 'simState', 'noticeMessage', 'fcmToken',
+          'encryptedPayload', 'payloadIv', 'payloadDigest', 'lastCommandId',
+          'lastCheckInEpochMs', 'nextDueDateEpochMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'deviceName', 'imeiLast4', 'contractId', 'lenderName',
+          'customerName', 'customerPhone', 'customerCarePhone',
+          'depositCents', 'loanAmountCents', 'dailyInstallmentCents', 'amountPaidCents',
+          'paymentStatus', 'lockState', 'deviceOwnerActive', 'publicKeyFingerprint',
+          'batteryPct', 'networkType', 'simState', 'noticeMessage', 'fcmToken',
+          'encryptedPayload', 'payloadIv', 'payloadDigest', 'lastCommandId',
+          'lastCheckInEpochMs', 'nextDueDateEpochMs', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80
+        && data.imeiLast4 is string && data.imeiLast4.size() == 4
+        && data.contractId is string && data.contractId.size() >= 3 && data.contractId.size() <= 64
+        && data.lenderName is string && data.lenderName.size() >= 2 && data.lenderName.size() <= 80
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.customerPhone is string && data.customerPhone.size() >= 4 && data.customerPhone.size() <= 32
+        && data.customerCarePhone is string && data.customerCarePhone.size() >= 3 && data.customerCarePhone.size() <= 32
+        && isValidCents(data.depositCents)
+        && isValidCents(data.loanAmountCents)
+        && isValidCents(data.dailyInstallmentCents)
+        && isValidCents(data.amountPaidCents)
+        && isValidPaymentStatus(data.paymentStatus)
+        && isValidLockState(data.lockState)
+        && data.deviceOwnerActive is bool
+        && data.publicKeyFingerprint is string && data.publicKeyFingerprint.size() <= 128
+        && data.batteryPct is int && data.batteryPct >= 0 && data.batteryPct <= 100
+        && data.networkType is string && data.networkType.size() <= 32
+        && data.simState is string && data.simState.size() <= 32
+        && data.noticeMessage is string && data.noticeMessage.size() <= 300
+        && data.fcmToken is string && data.fcmToken.size() <= 512
+        && data.encryptedPayload is string && data.encryptedPayload.size() <= 8192
+        && data.payloadIv is string && data.payloadIv.size() <= 128
+        && data.payloadDigest is string && data.payloadDigest.size() <= 128
+        && data.lastCommandId is string && data.lastCommandId.size() <= 128
+        && data.lastCheckInEpochMs is int && data.lastCheckInEpochMs >= 0
+        && data.nextDueDateEpochMs is int && data.nextDueDateEpochMs >= 0;
+    }
+
+    function isValidCommand(data, userId, deviceId) {
+      return data.keys().hasAll([
+          'userId', 'deviceId', 'commandType', 'source', 'status',
+          'noticeText', 'signatureValid', 'encryptedPayload', 'payloadIv',
+          'payloadDigest', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'deviceId', 'commandType', 'source', 'status',
+          'noticeText', 'signatureValid', 'encryptedPayload', 'payloadIv',
+          'payloadDigest', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.deviceId == deviceId
+        && data.commandType in ['DISPLAY_NOTICE', 'LOCK', 'UNLOCK', 'RELEASE', 'REQUEST_CHECK_IN', 'SYNC_STATUS', 'HEARTBEAT']
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 64
+        && data.status in ['PENDING', 'APPLIED', 'FAILED']
+        && data.noticeText is string && data.noticeText.size() <= 300
+        && data.signatureValid is bool
+        && data.encryptedPayload is string && data.encryptedPayload.size() <= 8192
+        && data.payloadIv is string && data.payloadIv.size() <= 128
+        && data.payloadDigest is string && data.payloadDigest.size() <= 128;
+    }
+
+    function isValidPayment(data, userId, deviceId) {
+      return data.keys().hasAll([
+          'userId', 'deviceId', 'amountCents', 'referenceCode', 'channel',
+          'mpesaTransId', 'mpesaMsisdn', 'mpesaBillRef', 'encryptedReceipt',
+          'payloadIv', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'deviceId', 'amountCents', 'referenceCode', 'channel',
+          'mpesaTransId', 'mpesaMsisdn', 'mpesaBillRef', 'encryptedReceipt',
+          'payloadIv', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.deviceId == deviceId
+        && data.amountCents is int && data.amountCents > 0 && data.amountCents <= 1000000000
+        && data.referenceCode is string && data.referenceCode.size() >= 3 && data.referenceCode.size() <= 64
+        && data.channel in ['PAYHERO_C2B', 'MPESA_C2B', 'SIMULATED']
+        && data.mpesaTransId is string && data.mpesaTransId.size() <= 64
+        && data.mpesaMsisdn is string && data.mpesaMsisdn.size() <= 32
+        && data.mpesaBillRef is string && data.mpesaBillRef.size() <= 64
+        && data.encryptedReceipt is string && data.encryptedReceipt.size() <= 8192
+        && data.payloadIv is string && data.payloadIv.size() <= 128
+        && isValidPaymentStatus(data.status);
+    }
+
+    function isValidPairingCode(data, userId, codeId) {
+      return data.keys().hasAll([
+          'userId', 'code', 'deviceId', 'contractId', 'customerName',
+          'customerCarePhone', 'status', 'expiresAtEpochMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'code', 'deviceId', 'contractId', 'customerName',
+          'customerCarePhone', 'status', 'expiresAtEpochMs', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.code == codeId
+        && data.code is string && data.code.matches('^[A-Z0-9]{6,16}$')
+        && isValidId(data.deviceId)
+        && data.contractId is string && data.contractId.size() >= 3 && data.contractId.size() <= 64
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.customerCarePhone is string && data.customerCarePhone.size() >= 3 && data.customerCarePhone.size() <= 32
+        && data.status in ['ACTIVE', 'CONSUMED', 'REVOKED']
+        && data.expiresAtEpochMs is int && data.expiresAtEpochMs > 0;
+    }
+
+    function isValidStaff(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role in ['SUPER_ADMIN', 'ADMIN', 'ASSISTANT']
+        && data.active is bool;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'deviceId', 'actorEmail', 'actorRole', 'actionType',
+          'summary', 'p256Verified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'deviceId', 'actorEmail', 'actorRole', 'actionType',
+          'summary', 'p256Verified', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120
+        && data.actorRole is string && data.actorRole.size() >= 2 && data.actorRole.size() <= 32
+        && data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 64
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300
+        && data.p256Verified is bool;
+    }
+
+    // CollectionGroup rule for tenant-scoped KES payment ledger
+    match /{path=**}/payments/{paymentId} {
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isSuperAdmin()
+      );
+    }
+
+    match /users/{userId}/devices/{deviceId} {
+      allow get: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSignedIn() && (
+        (userId == request.auth.uid && existing().userId == request.auth.uid) || isSuperAdmin()
+      );
+      allow create: if isValidId(userId) && isValidId(deviceId)
+        && (isOwner(userId) || isSuperAdmin())
+        && isValidDevice(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(deviceId)
+        && (isOwner(userId) || isSuperAdmin())
+        && isValidDevice(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().depositCents == existing().depositCents
+        && incoming().dailyInstallmentCents == existing().dailyInstallmentCents
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'deviceName', 'imeiLast4', 'contractId', 'lenderName',
+          'customerName', 'customerPhone', 'customerCarePhone',
+          'loanAmountCents', 'amountPaidCents', 'paymentStatus', 'lockState',
+          'deviceOwnerActive', 'publicKeyFingerprint', 'batteryPct',
+          'networkType', 'simState', 'noticeMessage', 'fcmToken',
+          'encryptedPayload', 'payloadIv', 'payloadDigest', 'lastCommandId',
+          'lastCheckInEpochMs', 'nextDueDateEpochMs', 'updatedAt'
+        ])
+        && (existing().lockState != 'RELEASED' || isSuperAdmin());
+      allow delete: if isValidId(userId) && isValidId(deviceId) && isSuperAdmin();
+
+      match /commands/{commandId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && isValidId(commandId)
+          && (isOwner(userId) || isSuperAdmin());
+        allow list: if isSignedIn() && (
+          (userId == request.auth.uid && existing().userId == request.auth.uid) || isSuperAdmin()
+        );
+        allow create: if isValidId(userId) && isValidId(deviceId) && isValidId(commandId)
+          && (isOwner(userId) || isSuperAdmin())
+          && isValidCommand(incoming(), userId, deviceId)
+          && exists(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(deviceId) && isValidId(commandId)
+          && (isOwner(userId) || isSuperAdmin())
+          && isValidCommand(incoming(), userId, deviceId)
+          && existing().status == 'PENDING'
+          && incoming().userId == existing().userId
+          && incoming().deviceId == existing().deviceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && isValidId(paymentId)
+          && (isOwner(userId) || isSuperAdmin());
+        allow list: if isSignedIn() && (
+          (userId == request.auth.uid && existing().userId == request.auth.uid) || isSuperAdmin()
+        );
+        allow create: if isValidId(userId) && isValidId(deviceId) && isValidId(paymentId)
+          && (isOwner(userId) || isSuperAdmin())
+          && isValidPayment(incoming(), userId, deviceId)
+          && exists(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /users/{userId}/pairingCodes/{codeId} {
+      allow get: if isValidId(userId) && codeId.matches('^[A-Z0-9]{6,16}$')
+        && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSignedIn() && (
+        (userId == request.auth.uid && existing().userId == request.auth.uid) || isSuperAdmin()
+      );
+      allow create: if isValidId(userId) && codeId.matches('^[A-Z0-9]{6,16}$')
+        && (isOwner(userId) || isSuperAdmin())
+        && isValidPairingCode(incoming(), userId, codeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && codeId.matches('^[A-Z0-9]{6,16}$')
+        && (isOwner(userId) || isSuperAdmin())
+        && isValidPairingCode(incoming(), userId, codeId)
+        && incoming().userId == existing().userId
+        && incoming().code == existing().code
+        && incoming().deviceId == existing().deviceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /users/{userId}/staff/{staffId} {
+      allow get: if isValidId(userId) && isValidId(staffId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSignedIn() && (
+        (userId == request.auth.uid && existing().userId == request.auth.uid) || isSuperAdmin()
+      );
+      allow create: if isValidId(userId) && isValidId(staffId)
+        && isSuperAdmin()
+        && isValidStaff(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(staffId)
+        && isSuperAdmin()
+        && isValidStaff(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'active', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(staffId) && isSuperAdmin();
+    }
+
+    match /users/{userId}/auditLogs/{logId} {
+      allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSignedIn() && (
+        (userId == request.auth.uid && existing().userId == request.auth.uid) || isSuperAdmin()
+      );
+      allow create: if isValidId(userId) && isValidId(logId)
+        && (isOwner(userId) || isSuperAdmin())
+        && isValidAuditLog(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
