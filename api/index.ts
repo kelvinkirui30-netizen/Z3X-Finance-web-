@@ -116,7 +116,7 @@ function resolveServiceAccount(): ServiceAccount | null {
         };
       }
     } catch (err) {
-      console.warn('Invalid FIREBASE_SERVICE_ACCOUNT_JSON format:', err);
+      logServerError('firebase.service_account_parse', err);
     }
   }
 
@@ -147,15 +147,53 @@ function initFirebaseAdmin(): void {
     }
     adminMessaging = getMessaging(adminApp);
   } catch (err) {
-    console.warn('Firebase Admin SDK initialization deferred:', err);
+    logServerError('firebase.admin_init', err);
   }
 }
 
-initFirebaseAdmin();
-
-interface AuthenticatedRequest extends Request {
+interface DiagnosticRequest extends Request {
+  requestId?: string;
   decodedToken?: DecodedIdToken;
 }
+
+type AuthenticatedRequest = DiagnosticRequest;
+
+function logServerError(
+  context: string,
+  err: unknown,
+  req?: DiagnosticRequest,
+): void {
+  const errorObj = err instanceof Error ? err : new Error(String(err));
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      event: 'api.error',
+      context,
+      requestId: req?.requestId ?? null,
+      method: req?.method ?? null,
+      path: req?.path ?? null,
+      errorName: errorObj.name,
+      errorMessage: errorObj.message,
+      stack: errorObj.stack ?? null,
+    }),
+  );
+}
+
+function asyncRoute(
+  handler: (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ) => Promise<void> | void,
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    Promise.resolve(handler(req as AuthenticatedRequest, res, next)).catch(
+      next,
+    );
+  };
+}
+
+initFirebaseAdmin();
 
 async function verifyFirebaseCaller(
   req: AuthenticatedRequest,
@@ -184,7 +222,8 @@ async function verifyFirebaseCaller(
     }
     req.decodedToken = decoded;
     next();
-  } catch {
+  } catch (err) {
+    logServerError('auth.verify_id_token', err, req);
     res.status(401).json({ error: 'Invalid or expired Firebase ID token.' });
   }
 }
@@ -340,6 +379,53 @@ const pendingCommandsByDevice = new Map<string, QueuedDeviceCommand[]>();
 export function createApiApp(): Express {
   const app = express();
   app.set('trust proxy', 1);
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path !== '/api' && !req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+
+    const diagReq = req as DiagnosticRequest;
+    const requestId = `req_${crypto.randomUUID()}`;
+    diagReq.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+
+    const startNs = process.hrtime.bigint();
+    const method = req.method;
+    const endpointPath = req.path;
+
+    console.info(
+      JSON.stringify({
+        level: 'info',
+        event: 'api.request',
+        requestId,
+        method,
+        path: endpointPath,
+      }),
+    );
+
+    res.on('finish', () => {
+      const durationMs =
+        Math.round(
+          (Number(process.hrtime.bigint() - startNs) / 1_000_000) * 100,
+        ) / 100;
+      console.info(
+        JSON.stringify({
+          level: 'info',
+          event: 'api.response',
+          requestId,
+          method,
+          path: endpointPath,
+          statusCode: res.statusCode,
+          durationMs,
+        }),
+      );
+    });
+
+    next();
+  });
+
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -370,8 +456,8 @@ export function createApiApp(): Express {
 
   app.post(
     '/api/commands/dispatch',
-    verifyFirebaseCaller,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncRoute(verifyFirebaseCaller),
+    asyncRoute(async (req: AuthenticatedRequest, res: Response) => {
       const caller = req.decodedToken!;
       const body = req.body as Record<string, unknown>;
 
@@ -523,6 +609,7 @@ export function createApiApp(): Express {
           fcmSent = true;
           fcmNote = 'High-priority data-only FCM push accepted.';
         } catch (err) {
+          logServerError('commands.dispatch.fcm_send', err, req);
           const msg = err instanceof Error ? err.message : String(err);
           fcmNote = `FCM dispatch pending (${msg}); queued as PENDING for WorkManager reconciliation.`;
         }
@@ -572,13 +659,13 @@ export function createApiApp(): Express {
         nextDueDateEpochMs: lockAtEpochMs ?? null,
         unlockDurationHours: unlockDurationHours ?? null,
       });
-    },
+    }),
   );
 
   app.post(
     '/api/payhero/stk-push',
-    verifyFirebaseCaller,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncRoute(verifyFirebaseCaller),
+    asyncRoute(async (req: AuthenticatedRequest, res: Response) => {
       const headers = getPayHeroHeaders();
       const channelId = Number(process.env.PAYHERO_CHANNEL_ID);
       if (!headers || !Number.isFinite(channelId) || channelId <= 0) {
@@ -661,6 +748,7 @@ export function createApiApp(): Express {
           res.status(payheroRes.status).json({
             error: `PayHero rejected STK Push (${payheroRes.status}): ${reason}`,
             details: data,
+            ...(payheroRes.status >= 500 ? { requestId: req.requestId ?? null } : {}),
           });
           return;
         }
@@ -678,20 +766,22 @@ export function createApiApp(): Express {
         }
         res.json({ ok: true, payhero: data });
       } catch (err) {
+        logServerError('payhero.stk_push', err, req);
         res.status(502).json({
           error:
             err instanceof Error
               ? `PayHero API request failed: ${err.message}`
               : 'PayHero API request failed.',
+          requestId: req.requestId ?? null,
         });
       }
-    },
+    }),
   );
 
   app.get(
     '/api/payhero/channels',
-    verifyFirebaseCaller,
-    async (_req: AuthenticatedRequest, res: Response) => {
+    asyncRoute(verifyFirebaseCaller),
+    asyncRoute(async (req: AuthenticatedRequest, res: Response) => {
       const headers = getPayHeroHeaders();
       if (!headers) {
         res.status(503).json({
@@ -720,6 +810,7 @@ export function createApiApp(): Express {
           res.status(upstream.status).json({
             error: `PayHero channels lookup failed: ${reason}`,
             details: data,
+            ...(upstream.status >= 500 ? { requestId: req.requestId ?? null } : {}),
           });
           return;
         }
@@ -729,20 +820,22 @@ export function createApiApp(): Express {
           channels: data,
         });
       } catch (err) {
+        logServerError('payhero.channels', err, req);
         res.status(502).json({
           error:
             err instanceof Error
               ? `PayHero channels request failed: ${err.message}`
               : 'PayHero channels request failed.',
+          requestId: req.requestId ?? null,
         });
       }
-    },
+    }),
   );
 
   app.get(
     '/api/payhero/transaction-status',
-    verifyFirebaseCaller,
-    async (req: AuthenticatedRequest, res: Response) => {
+    asyncRoute(verifyFirebaseCaller),
+    asyncRoute(async (req: AuthenticatedRequest, res: Response) => {
       const headers = getPayHeroHeaders();
       if (!headers) {
         res.status(503).json({
@@ -779,6 +872,7 @@ export function createApiApp(): Express {
           res.status(upstream.status).json({
             error: 'PayHero transaction-status check failed.',
             details: data,
+            ...(upstream.status >= 500 ? { requestId: req.requestId ?? null } : {}),
           });
           return;
         }
@@ -789,14 +883,16 @@ export function createApiApp(): Express {
           status: data,
         });
       } catch (err) {
+        logServerError('payhero.transaction_status', err, req);
         res.status(502).json({
           error:
             err instanceof Error
               ? `PayHero status request failed: ${err.message}`
               : 'PayHero status request failed.',
+          requestId: req.requestId ?? null,
         });
       }
-    },
+    }),
   );
 
   app.post('/api/payhero/webhook', (req: Request, res: Response) => {
@@ -887,7 +983,7 @@ export function createApiApp(): Express {
 
   app.get(
     '/api/payhero/pending-webhooks',
-    verifyFirebaseCaller,
+    asyncRoute(verifyFirebaseCaller),
     (_req: AuthenticatedRequest, res: Response) => {
       res.json({ ok: true, items: pendingWebhookQueue });
     },
@@ -895,7 +991,7 @@ export function createApiApp(): Express {
 
   app.post(
     '/api/payhero/pending-webhooks/ack',
-    verifyFirebaseCaller,
+    asyncRoute(verifyFirebaseCaller),
     (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as { ids?: unknown };
       const ids = Array.isArray(body.ids)
@@ -910,7 +1006,9 @@ export function createApiApp(): Express {
     },
   );
 
-  app.get('/api/payhero/agent-verify', async (req: Request, res: Response) => {
+  app.get(
+    '/api/payhero/agent-verify',
+    asyncRoute(async (req: AuthenticatedRequest, res: Response) => {
     const headers = getPayHeroHeaders();
     if (!headers) {
       res.status(503).json({
@@ -984,11 +1082,19 @@ export function createApiApp(): Express {
       }
 
       if (!upstream.ok) {
+        if (upstream.status >= 500) {
+          logServerError(
+            'payhero.agent_verify.upstream_5xx',
+            new Error(`PayHero upstream returned HTTP ${upstream.status}`),
+            req,
+          );
+        }
         res.status(upstream.status).json({
           ok: false,
           paid: false,
           state: 'UPSTREAM_ERROR',
           status: data,
+          ...(upstream.status >= 500 ? { requestId: req.requestId ?? null } : {}),
         });
         return;
       }
@@ -999,6 +1105,7 @@ export function createApiApp(): Express {
         status: data,
       });
     } catch (err) {
+      logServerError('payhero.agent_verify', err, req);
       res.status(502).json({
         ok: false,
         paid: false,
@@ -1007,9 +1114,11 @@ export function createApiApp(): Express {
           err instanceof Error
             ? `PayHero verify failed: ${err.message}`
             : 'PayHero verify failed.',
+        requestId: req.requestId ?? null,
       });
     }
-  });
+  }),
+  );
 
   app.post('/api/devices/check-in', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
@@ -1100,7 +1209,7 @@ export function createApiApp(): Express {
 
   app.get(
     '/api/devices/pending-checkins',
-    verifyFirebaseCaller,
+    asyncRoute(verifyFirebaseCaller),
     (req: AuthenticatedRequest, res: Response) => {
       const caller = req.decodedToken!;
       const isSuperAdmin =
@@ -1116,7 +1225,7 @@ export function createApiApp(): Express {
 
   app.post(
     '/api/devices/pending-checkins/ack',
-    verifyFirebaseCaller,
+    asyncRoute(verifyFirebaseCaller),
     (req: AuthenticatedRequest, res: Response) => {
       const caller = req.decodedToken!;
       const isSuperAdmin =
@@ -1137,11 +1246,27 @@ export function createApiApp(): Express {
     },
   );
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const message =
-      err instanceof Error ? err.message : 'Internal server error.';
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const diagReq = req as DiagnosticRequest;
+    logServerError('express.unhandled_error', err, diagReq);
     if (!res.headersSent) {
-      res.status(500).json({ ok: false, error: message });
+      const isMalformedJson =
+        typeof err === 'object' &&
+        err !== null &&
+        (err as { type?: unknown }).type === 'entity.parse.failed';
+      if (isMalformedJson) {
+        res.status(400).json({
+          ok: false,
+          error: 'Invalid JSON request body.',
+          requestId: diagReq.requestId ?? null,
+        });
+        return;
+      }
+      res.status(500).json({
+        ok: false,
+        error: 'Internal server error.',
+        requestId: diagReq.requestId ?? null,
+      });
     }
   });
 
